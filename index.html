@@ -258,14 +258,22 @@
     <span class="lbl">Text to particles</span>
     <div class="row"><input type="text" id="textIn" maxlength="24" placeholder="Type a word…" autocomplete="off" spellcheck="false"><button class="add" id="textAdd">Add</button></div>
   </div>
+  <div class="grp">
+    <span class="lbl">Scene</span>
+    <div class="row">
+      <button class="add" id="sceneSave" title="Save images, settings and view as one file (S)">Save</button>
+      <button class="add" id="sceneOpen" title="Open a saved scene file (O); dropping it on the page works too">Open</button>
+    </div>
+  </div>
 </footer>
 
 <button id="btnShow">Controls</button>
-<div class="drop" id="drop"><div>Let go<span>up to four images</span></div></div>
+<div class="drop" id="drop"><div>Let go<span>up to four images or a scene file</span></div></div>
 <div class="toast" id="toast"></div>
 <div class="fallback" id="fallback">This browser does not support WebGL – please use a current browser.</div>
 <input type="file" id="file" accept="image/*" multiple hidden>
 <input type="file" id="audioFile" accept="audio/*" hidden>
+<input type="file" id="sceneFile" accept=".json,application/json" hidden>
 
 <script>
 (() => {
@@ -280,6 +288,7 @@ if (!gl) { $('#fallback').style.display = 'flex'; return; }
 const S = { effect:'gather', style:'dots', move:'swarm', bg:'black', color:'mono', depthSrc:'bright',
   count:12000, size:3, speed:1, contrast:1, bright:0, tones:0, invert:false, stipple:false, react:1, auto:false,
   relief:1, spin:false };
+const DEFAULTS = { ...S };
 const MOVE = { travel:0, swarm:1, melt:2 };
 const BG = { black:[10/255,10/255,11/255], white:[242/255,241/255,237/255] };
 const ACCENT = [229/255, 71/255, 42/255];
@@ -721,6 +730,59 @@ async function addText(){
   userSrc.push({ src: c, name: txt }); input.value = ''; rebuildImages();
 }
 
+/* ---------- Scene files: images, settings and view in one JSON file ---------- */
+const SCENE_FORMAT = 'swarm-scene', SCENE_VERSION = 1, SCENE_PX = 1024;   // analysis uses 320 px, the AI depth 640 px
+// The controls on the page are the schema: what they can set is saved, and only what they allow is accepted back.
+function sceneSettings(from){
+  const out = {}, has = k => Object.prototype.hasOwnProperty.call(from, k);
+  document.querySelectorAll('.seg[data-key]').forEach(seg => {
+    const k = seg.dataset.key; if (k === 'sound') return;                  // a microphone or audio file is not part of a scene
+    out[k] = [...seg.querySelectorAll('button')].some(b => b.dataset.v === from[k]) && has(k) ? from[k] : DEFAULTS[k];
+  });
+  document.querySelectorAll('input[type=range][data-key]').forEach(r => {
+    const k = r.dataset.key, v = has(k) && Number.isFinite(from[k]) ? from[k] : DEFAULTS[k];
+    out[k] = Math.min(+r.max, Math.max(+r.min, v));
+  });
+  document.querySelectorAll('.seg[data-toggles] button').forEach(b => {
+    const k = b.dataset.t; out[k] = has(k) && typeof from[k] === 'boolean' ? from[k] : DEFAULTS[k];
+  });
+  return out;
+}
+function sceneImage(src){
+  const k = Math.min(1, SCENE_PX / Math.max(src.width, src.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(src.width*k)); c.height = Math.max(1, Math.round(src.height*k));
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL('image/webp', .92);                                   // keeps transparency; browsers without WebP encoding write PNG
+}
+function sceneSave(){
+  const r4 = v => Math.round(v * 1e4) / 1e4;
+  const scene = { format: SCENE_FORMAT, version: SCENE_VERSION, settings: sceneSettings(S),
+    view: { yaw: r4(Math.atan2(Math.sin(orb.yaw), Math.cos(orb.yaw))), pitch: r4(orb.pitch), zoom: r4(orb.zoom) },
+    images: userSrc.map(e => ({ name: e.name, data: sceneImage(e.src) })) };
+  download(new Blob([JSON.stringify(scene)], { type: 'application/json' }), 'swarm-scene-' + stamp() + '.json');
+  toast(cam.on ? 'Scene saved without the live webcam picture.' : 'Scene saved.');
+}
+async function sceneLoad(file){
+  let scene; const next = [];
+  try { scene = JSON.parse(await file.text()); } catch (e) { scene = null; }
+  if (!scene || scene.format !== SCENE_FORMAT) return toast('This is not a Swarm scene file.');
+  if (scene.version !== SCENE_VERSION) return toast('This scene was saved by a different version of Swarm.');
+  // read every image before anything changes, so a broken file leaves the current scene alone
+  try {
+    for (const im of (scene.images || []).slice(0, MAXIMG)){
+      if (!/^data:image\/(webp|png|jpeg);base64,/.test(im.data)) throw new Error('not an embedded image');
+      next.push({ src: await createImageBitmap(await (await fetch(im.data)).blob()), name: String(im.name || 'Image').slice(0, 200) });
+    }
+  } catch (e) { console.warn(e); return toast('An image in this scene file is damaged – nothing was changed.'); }
+  const view = scene.view || {}, num = (v, lo, hi, def) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
+  camStop(false); userSrc = next;
+  Object.assign(S, sceneSettings(scene.settings || {}), { auto: false });
+  if (lite) S.count = Math.min(S.count, 4000);
+  Object.assign(orb, { yaw: num(view.yaw, -Math.PI, Math.PI, 0), pitch: num(view.pitch, -1.45, 1.45, 0), zoom: num(view.zoom, .4, 4, 1),
+    vyaw: 0, vpitch: 0, resetting: false });
+  reflect(); rebuildImages(); toast('Scene opened.');
+}
+
 /* ---------- Layout ---------- */
 let W = 0, H = 0, dpr = 1, dprCap = 1.5, needClear = true;
 const layout = { cx:0, cy:0, aw:0, ah:0, sc:1 };
@@ -1160,6 +1222,9 @@ $('#btnShuffle').onclick = surprise;
 $('#btnReset').onclick = orbReset;
 $('#btnAuto').onclick = () => { S.auto = !S.auto; autoAt = 0; reflect(); if (S.auto) toast('Auto mode: a new look every 12 seconds.'); };
 $('#textAdd').onclick = addText;
+$('#sceneSave').onclick = sceneSave;
+$('#sceneOpen').onclick = () => $('#sceneFile').click();
+$('#sceneFile').addEventListener('change', e => { if (e.target.files[0]) sceneLoad(e.target.files[0]); e.target.value = ''; });
 $('#textIn').addEventListener('keydown', e => { if (e.key === 'Enter') addText(); });
 window.addEventListener('keydown', e => {
   if (e.target.matches('input') || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1168,6 +1233,8 @@ window.addEventListener('keydown', e => {
   else if (k === 'r') surprise();
   else if (k === 'a') $('#btnAuto').click();
   else if (k === 'c') cam.on ? camStop() : camStart();
+  else if (k === 's') sceneSave();
+  else if (k === 'o') $('#sceneOpen').click();
   else if (k === 'f'){ fpsOn = !fpsOn; $('#fps').style.display = fpsOn ? 'block' : 'none'; }
   const eff = { '1':'gather', '2':'drift', '3':'splash', '4':'depth' }[k]; if (eff) setOpt('effect', eff);
 });
@@ -1182,6 +1249,7 @@ window.addEventListener('drop', e => {
   e.preventDefault(); dragDepth = 0; $('#drop').classList.remove('on');
   const fs = [...e.dataTransfer.files], au = fs.find(f => f.type.startsWith('audio/'));
   if (au) audioFile(au);
+  const sc = fs.find(f => /\.json$/i.test(f.name)); if (sc) return sceneLoad(sc);
   const im = fs.filter(f => f.type.startsWith('image/')); if (im.length) addFiles(im, true);
 });
 window.addEventListener('paste', e => {

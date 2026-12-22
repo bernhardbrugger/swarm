@@ -24,6 +24,7 @@ Everything runs in your browser. There is no server, no account and no upload.
 - **Sound reactive.** Use the microphone or an audio file: bass makes the dots pulse and sends shock waves through the swarm.
 - **Auto director and Shuffle.** Let it pick a new look every few seconds, or roll a random combination.
 - **Export.** Save the current frame as PNG or record the animation as WebM (MP4 in browsers that only record MP4, such as older Safari versions).
+- **Scene files.** *Save* writes the images, all settings and the current view into one JSON file; *Open* (or dropping the file on the page) brings the scene back.
 
 ## Controls
 
@@ -37,6 +38,8 @@ Everything runs in your browser. There is no server, no account and no upload.
 | `C` | Webcam on/off |
 | `A` | Auto director |
 | `R` | Shuffle |
+| `S` | Save the scene as a file |
+| `O` | Open a scene file |
 | `H` | Hide the controls |
 | `F` | Show the frame rate |
 
@@ -78,6 +81,7 @@ Any current Chrome, Edge, Firefox or Safari with WebGL. The webcam needs `getUse
 - **Touch is basic.** One-finger drag rotates and a tap bursts, but there is no pinch zoom, and the keyboard shortcuts need a keyboard.
 - **Size caps.** At most four images and 20,000 particles; the webcam is analysed at 192 px width, so fine detail is lost.
 - **AI depth needs the network once.** The model (about 27 MB) and its runtime come from Hugging Face and jsDelivr; offline, only the brightness depth works.
+- **Scene files hold the look, not the exact dots.** Images are stored at up to 1024 px, and the particles are drawn anew each time. The webcam picture, the sound source and the auto director are not saved. A scene that uses the AI depth loads the model when you open it. A scene file contains your images, so share it only if you would share them.
 - **Recording depends on the browser.** It needs `MediaRecorder` and `canvas.captureStream`; the container is whatever the browser can record (WebM, or MP4).
 
 ## Credits
