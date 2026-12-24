@@ -144,6 +144,10 @@
     .acts button{padding:8px 11px}
     .dock{gap:12px 22px;padding:12px 14px 14px}
   }
+  @media (max-width:430px){
+    .acts{width:100%}   /* the whole capsule fits: no action is cut off at the edge of a phone */
+    .acts button,.acts a.gh{flex:auto;padding:8px 0;font-size:10px;letter-spacing:.02em;text-align:center}
+  }
 </style>
 </head>
 <body data-theme="dark">
