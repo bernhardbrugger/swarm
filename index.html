@@ -263,6 +263,7 @@
     <div class="row">
       <button class="add" id="sceneSave" title="Save images, settings and view as one file (S)">Save</button>
       <button class="add" id="sceneOpen" title="Open a saved scene file (O); dropping it on the page works too">Open</button>
+      <button class="add" id="lookLink" title="Copy a link to this look: settings and view, without your images (L)">Copy link</button>
     </div>
   </div>
 </footer>
@@ -740,8 +741,9 @@ function sceneSettings(from){
     out[k] = [...seg.querySelectorAll('button')].some(b => b.dataset.v === from[k]) && has(k) ? from[k] : DEFAULTS[k];
   });
   document.querySelectorAll('input[type=range][data-key]').forEach(r => {
-    const k = r.dataset.key, v = has(k) && Number.isFinite(from[k]) ? from[k] : DEFAULTS[k];
-    out[k] = Math.min(+r.max, Math.max(+r.min, v));
+    const k = r.dataset.key, c = r.cloneNode();
+    c.value = has(k) && Number.isFinite(from[k]) ? from[k] : DEFAULTS[k];    // the slider itself clamps and snaps to its steps
+    out[k] = +c.value;
   });
   document.querySelectorAll('.seg[data-toggles] button').forEach(b => {
     const k = b.dataset.t; out[k] = has(k) && typeof from[k] === 'boolean' ? from[k] : DEFAULTS[k];
@@ -754,10 +756,19 @@ function sceneImage(src){
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
   return c.toDataURL('image/webp', .92);                                   // keeps transparency; browsers without WebP encoding write PNG
 }
+const r4 = v => Math.round(v * 1e4) / 1e4;
+const viewNow = () => ({ yaw: r4(Math.atan2(Math.sin(orb.yaw), Math.cos(orb.yaw))), pitch: r4(orb.pitch), zoom: r4(orb.zoom) });
+function applyLook(settings, view){
+  const num = (v, lo, hi, def) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
+  Object.assign(S, sceneSettings(settings), { auto: false });
+  if (lite) S.count = Math.min(S.count, 4000);
+  Object.assign(orb, { yaw: num(view.yaw, -Math.PI, Math.PI, 0), pitch: num(view.pitch, -1.45, 1.45, 0), zoom: num(view.zoom, .4, 4, 1),
+    vyaw: 0, vpitch: 0, resetting: false });
+  needClear = true; reflect();
+}
 function sceneSave(){
-  const r4 = v => Math.round(v * 1e4) / 1e4;
   const scene = { format: SCENE_FORMAT, version: SCENE_VERSION, settings: sceneSettings(S),
-    view: { yaw: r4(Math.atan2(Math.sin(orb.yaw), Math.cos(orb.yaw))), pitch: r4(orb.pitch), zoom: r4(orb.zoom) },
+    view: viewNow(),
     images: userSrc.map(e => ({ name: e.name, data: sceneImage(e.src) })) };
   download(new Blob([JSON.stringify(scene)], { type: 'application/json' }), 'swarm-scene-' + stamp() + '.json');
   toast(cam.on ? 'Scene saved without the live webcam picture.' : 'Scene saved.');
@@ -774,13 +785,39 @@ async function sceneLoad(file){
       next.push({ src: await createImageBitmap(await (await fetch(im.data)).blob()), name: String(im.name || 'Image').slice(0, 200) });
     }
   } catch (e) { console.warn(e); return toast('An image in this scene file is damaged – nothing was changed.'); }
-  const view = scene.view || {}, num = (v, lo, hi, def) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
   camStop(false); userSrc = next;
-  Object.assign(S, sceneSettings(scene.settings || {}), { auto: false });
-  if (lite) S.count = Math.min(S.count, 4000);
-  Object.assign(orb, { yaw: num(view.yaw, -Math.PI, Math.PI, 0), pitch: num(view.pitch, -1.45, 1.45, 0), zoom: num(view.zoom, .4, 4, 1),
-    vyaw: 0, vpitch: 0, resetting: false });
-  reflect(); rebuildImages(); toast('Scene opened.');
+  applyLook(scene.settings || {}, scene.view || {}); rebuildImages(); toast('Scene opened.');
+}
+
+/* ---------- Look links: settings and view behind the # of the address, which browsers never send to the server ---------- */
+// Only values that differ from DEFAULTS are written. Changing a default changes old links, so raise LOOK_VERSION with it.
+const LOOK_VERSION = '1';
+function lookHash(){
+  const q = new URLSearchParams({ look: LOOK_VERSION }), s = sceneSettings(S), v = viewNow();
+  delete s.depthSrc;                                                       // a link must not start the 27 MB model download
+  for (const k in s) if (s[k] !== DEFAULTS[k]) q.set(k, typeof s[k] === 'boolean' ? +s[k] : s[k]);
+  if (v.yaw || v.pitch || v.zoom !== 1) q.set('view', [v.yaw, v.pitch, v.zoom].join('_'));
+  return '#' + q;
+}
+async function lookCopy(){
+  const hash = lookHash();
+  history.replaceState(null, '', hash);                                    // the address bar is the fallback without a clipboard
+  // a copy opened from the disk has no address that works for anyone else, so link to the live demo
+  const base = location.protocol === 'file:' ? $('meta[property="og:url"]').content : location.href.split('#')[0];
+  try { await navigator.clipboard.writeText(base + hash); }
+  catch (e) { return toast('Could not reach the clipboard – copy the link from the address bar.'); }
+  toast('Link copied: settings and view, without ' + (S.depthSrc === 'ai' ? 'images and AI depth.' : 'images.'));
+}
+function lookOpen(){
+  const q = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  if (!q.look) return false;
+  if (q.look !== LOOK_VERSION){ toast('This link was made by a different version of Swarm.'); return false; }
+  const num = v => v ? Number(v) : NaN, [yaw, pitch, zoom] = (q.view || '').split('_').map(num);
+  document.querySelectorAll('input[type=range][data-key]').forEach(r => { q[r.dataset.key] = num(q[r.dataset.key]); });
+  document.querySelectorAll('.seg[data-toggles] button').forEach(b => { if (b.dataset.t in q) q[b.dataset.t] = q[b.dataset.t] === '1'; });
+  delete q.depthSrc;
+  applyLook(q, { yaw, pitch, zoom }); toast('Look opened from the link.');
+  return true;
 }
 
 /* ---------- Layout ---------- */
@@ -1224,6 +1261,9 @@ $('#btnAuto').onclick = () => { S.auto = !S.auto; autoAt = 0; reflect(); if (S.a
 $('#textAdd').onclick = addText;
 $('#sceneSave').onclick = sceneSave;
 $('#sceneOpen').onclick = () => $('#sceneFile').click();
+$('#lookLink').onclick = lookCopy;
+// a look link opened in a tab that already runs keeps the images that are there
+window.addEventListener('hashchange', () => { const old = S.count; if (lookOpen()){ if (S.count > old) scatter(old, S.count); applyDepth(); } });
 $('#sceneFile').addEventListener('change', e => { if (e.target.files[0]) sceneLoad(e.target.files[0]); e.target.value = ''; });
 $('#textIn').addEventListener('keydown', e => { if (e.key === 'Enter') addText(); });
 window.addEventListener('keydown', e => {
@@ -1235,6 +1275,7 @@ window.addEventListener('keydown', e => {
   else if (k === 'c') cam.on ? camStop() : camStart();
   else if (k === 's') sceneSave();
   else if (k === 'o') $('#sceneOpen').click();
+  else if (k === 'l') lookCopy();
   else if (k === 'f'){ fpsOn = !fpsOn; $('#fps').style.display = fpsOn ? 'block' : 'none'; }
   const eff = { '1':'gather', '2':'drift', '3':'splash', '4':'depth' }[k]; if (eff) setOpt('effect', eff);
 });
@@ -1314,7 +1355,7 @@ $('#btnRec').onclick = function(){
 
 /* ---------- Start ---------- */
 window.addEventListener('resize', resize);
-resize(); reflect();
+resize(); reflect(); lookOpen();
 // build the demo shapes after the first paint, so the page never looks frozen while it starts
 setTimeout(() => {
   rebuildImages(); $('#boot').remove(); last = performance.now();

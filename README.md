@@ -25,6 +25,7 @@ Everything runs in your browser. There is no server, no account and no upload.
 - **Auto director and Shuffle.** Let it pick a new look every few seconds, or roll a random combination.
 - **Export.** Save the current frame as PNG or record the animation as WebM (MP4 in browsers that only record MP4, such as older Safari versions).
 - **Scene files.** *Save* writes the images, all settings and the current view into one JSON file; *Open* (or dropping the file on the page) brings the scene back.
+- **Look links.** *Copy link* puts the settings and the current view into a link, for example [white marks, tilted](https://bernhardbrugger.github.io/swarm/#look=1&style=marks&bg=white&view=0.6_-0.2_1.2). Whoever opens it sees the same look with the demo shapes and can add their own pictures.
 
 ## Controls
 
@@ -40,6 +41,7 @@ Everything runs in your browser. There is no server, no account and no upload.
 | `R` | Shuffle |
 | `S` | Save the scene as a file |
 | `O` | Open a scene file |
+| `L` | Copy a link to this look |
 | `H` | Hide the controls |
 | `F` | Show the frame rate |
 
@@ -65,7 +67,7 @@ The webcam and microphone need a secure context, so use the live demo or `localh
 
 ## Privacy
 
-No analytics, no tracking, no uploads. Images, webcam and microphone are processed locally. The only network requests are the web fonts from Google Fonts and, if you choose *AI model*, the depth model and its runtime from jsDelivr and Hugging Face.
+No analytics, no tracking, no uploads. Images, webcam and microphone are processed locally. The only network requests are the web fonts from Google Fonts and, if you choose *AI model*, the depth model and its runtime from jsDelivr and Hugging Face. The settings in a look link sit behind the `#`, which browsers do not send to the server.
 
 ## Troubleshooting
 
@@ -82,6 +84,7 @@ Any current Chrome, Edge, Firefox or Safari with WebGL. The webcam needs `getUse
 - **Size caps.** At most four images and 20,000 particles; the webcam is analysed at 192 px width, so fine detail is lost.
 - **AI depth needs the network once.** The model (about 27 MB) and its runtime come from Hugging Face and jsDelivr; offline, only the brightness depth works.
 - **Scene files hold the look, not the exact dots.** Images are stored at up to 1024 px, and the particles are drawn anew each time. The webcam picture, the sound source and the auto director are not saved. A scene that uses the AI depth loads the model when you open it. A scene file contains your images, so share it only if you would share them.
+- **Look links carry no pictures.** Images, the webcam, sound and the auto director are not in the link; use a scene file to share images. The AI depth is left out too, so opening a link never starts the model download. A slow computer may still lower the density of a look it opens.
 - **Recording depends on the browser.** It needs `MediaRecorder` and `canvas.captureStream`; the container is whatever the browser can record (WebM, or MP4).
 
 ## Credits
