@@ -761,13 +761,13 @@ function sceneImage(src){
   return c.toDataURL('image/webp', .92);                                   // keeps transparency; browsers without WebP encoding write PNG
 }
 const r4 = v => Math.round(v * 1e4) / 1e4;
-const viewNow = () => ({ yaw: r4(Math.atan2(Math.sin(orb.yaw), Math.cos(orb.yaw))), pitch: r4(orb.pitch), zoom: r4(orb.zoom) });
+const viewNow = () => ({ yaw: r4(Math.atan2(Math.sin(orb.yaw), Math.cos(orb.yaw))), pitch: r4(orb.pitch), zoom: r4(orb.zoom), roll: r4(orb.roll) });
 function applyLook(settings, view){
   const num = (v, lo, hi, def) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
   Object.assign(S, sceneSettings(settings), { auto: false });
   if (lite) S.count = Math.min(S.count, 4000);
   Object.assign(orb, { yaw: num(view.yaw, -Math.PI, Math.PI, 0), pitch: num(view.pitch, -1.45, 1.45, 0), zoom: num(view.zoom, .4, 4, 1),
-    vyaw: 0, vpitch: 0, resetting: false });
+    roll: num(view.roll, -Math.PI, Math.PI, 0), vyaw: 0, vpitch: 0, resetting: false });
   needClear = true; reflect();
 }
 function sceneSave(){
@@ -800,7 +800,7 @@ function lookHash(){
   const q = new URLSearchParams({ look: LOOK_VERSION }), s = sceneSettings(S), v = viewNow();
   delete s.depthSrc;                                                       // a link must not start the 27 MB model download
   for (const k in s) if (s[k] !== DEFAULTS[k]) q.set(k, typeof s[k] === 'boolean' ? +s[k] : s[k]);
-  if (v.yaw || v.pitch || v.zoom !== 1) q.set('view', [v.yaw, v.pitch, v.zoom].join('_'));
+  if (v.yaw || v.pitch || v.zoom !== 1 || v.roll) q.set('view', [v.yaw, v.pitch, v.zoom, ...(v.roll ? [v.roll] : [])].join('_'));
   return '#' + q;
 }
 async function lookCopy(){
@@ -816,11 +816,11 @@ function lookOpen(){
   const q = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
   if (!q.look) return false;
   if (q.look !== LOOK_VERSION){ toast('This link was made by a different version of Swarm.'); return false; }
-  const num = v => v ? Number(v) : NaN, [yaw, pitch, zoom] = (q.view || '').split('_').map(num);
+  const num = v => v ? Number(v) : NaN, [yaw, pitch, zoom, roll] = (q.view || '').split('_').map(num);
   document.querySelectorAll('input[type=range][data-key]').forEach(r => { q[r.dataset.key] = num(q[r.dataset.key]); });
   document.querySelectorAll('.seg[data-toggles] button').forEach(b => { if (b.dataset.t in q) q[b.dataset.t] = q[b.dataset.t] === '1'; });
   delete q.depthSrc;
-  applyLook(q, { yaw, pitch, zoom }); toast('Look opened from the link.');
+  applyLook(q, { yaw, pitch, zoom, roll }); toast('Look opened from the link.');
   return true;
 }
 
@@ -905,8 +905,8 @@ function audioTick(now){
 
 /* ---------- Simulation ---------- */
 let t = 0, orderS = 0, camAmt = 0, camYaw = 0, camPitch = 0, lastA = 0, nextBurst = 4, last = performance.now();
-// Orbit camera controlled by the user: drag = rotate, wheel = zoom, double-click = reset
-const orb = { yaw:0, pitch:0, vyaw:0, vpitch:0, zoom:1, dragging:false, moved:false, resetting:false, lastX:0, lastY:0, lastT:0, sx:0, sy:0 };
+// Orbit camera controlled by the user: drag = rotate, wheel or pinch = zoom, two-finger twist = roll, double-click = reset
+const orb = { yaw:0, pitch:0, roll:0, vyaw:0, vpitch:0, zoom:1, dragging:false, moved:false, resetting:false, lastX:0, lastY:0, lastT:0, sx:0, sy:0 };
 function orbReset(){
   orb.yaw = ((orb.yaw + Math.PI) % (2*Math.PI) + 2*Math.PI) % (2*Math.PI) - Math.PI;   // shortest way back
   orb.vyaw = orb.vpitch = 0; orb.resetting = true;
@@ -947,12 +947,13 @@ function update(dt){
   if (!orb.dragging){
     if (orb.resetting){
       const k = Math.min(1, dt*5);
-      orb.yaw -= orb.yaw*k; orb.pitch -= orb.pitch*k; orb.zoom += (1 - orb.zoom)*k;
-      if (Math.abs(orb.yaw) + Math.abs(orb.pitch) + Math.abs(orb.zoom - 1) < .004){ orb.yaw = orb.pitch = 0; orb.zoom = 1; orb.resetting = false; }
+      orb.yaw -= orb.yaw*k; orb.pitch -= orb.pitch*k; orb.roll -= orb.roll*k; orb.zoom += (1 - orb.zoom)*k;
+      if (Math.abs(orb.yaw) + Math.abs(orb.pitch) + Math.abs(orb.roll) + Math.abs(orb.zoom - 1) < .004){ orb.yaw = orb.pitch = orb.roll = 0; orb.zoom = 1; orb.resetting = false; }
     } else {
       orb.yaw += (orb.vyaw + (S.spin ? .35 : 0)) * dt;
       orb.pitch = Math.max(-1.45, Math.min(1.45, orb.pitch + orb.vpitch * dt));
       const fr = 1 / (1 + 3.5*dt); orb.vyaw *= fr; orb.vpitch *= fr;      // inertia after a drag
+      if (Math.abs(orb.roll) < .09) orb.roll = Math.abs(orb.roll) < .001 ? 0 : orb.roll * (1 - Math.min(1, dt*6));   // almost level settles to level
     }
   }
 
@@ -974,7 +975,7 @@ function update(dt){
   const audioOn = audio.mode !== 'off';
   const flowAmp = { gather:.008, drift:.05, splash:.006, depth:.012 }[S.effect] * mn * (audioOn ? 1 + S.react * 3 * audio.mid : 1);
   const zscale = .5 * mn * S.relief;       // depth relief is always on; the slider sets how strong
-  const viewFlat = camAmt < .4 && !orb.dragging && Math.abs(orb.yaw) + Math.abs(orb.pitch) < .12 && Math.abs(orb.zoom - 1) < .05;
+  const viewFlat = camAmt < .4 && !orb.dragging && Math.abs(orb.yaw) + Math.abs(orb.pitch) + Math.abs(orb.roll) < .12 && Math.abs(orb.zoom - 1) < .05;
   const repel = ptr.active && viewFlat, R = .13 * mn;
   // flow fields are evaluated on a coarse grid once per frame instead of per particle (much cheaper)
   const ex = W*.7, ey = H*.7;
@@ -1052,6 +1053,7 @@ function render(f){
   const bgc = BG[S.bg], { cx, cy, aw, sc } = layout;
   const yawF = camYaw + orb.yaw, pitchF = camPitch + orb.pitch, zm = orb.zoom;
   const cyw = Math.cos(yawF), syw = Math.sin(yawF), cp = Math.cos(pitchF), sp = Math.sin(pitchF);
+  const crl = Math.cos(orb.roll), srl = Math.sin(orb.roll);
   const F = 1.8 * Math.max(aw, layout.ah);
   const scanOn = style === 'scan', stip = S.stipple;
   const scanX = cx + (((t*.17) % 1.3) - .15)*aw - aw/2, bandW = aw*.08;
@@ -1081,7 +1083,7 @@ function render(f){
     }
     const X = px[i], Y = py[i], Z = pz[i];
     const x1 = X*cyw + Z*syw, z1 = -X*syw + Z*cyw, y1 = Y*cp - z1*sp, z2 = Y*sp + z1*cp;
-    const fp = F / (F - z2) * zm, qx = cx + x1*fp, qy = cy + y1*fp;
+    const fp = F / (F - z2) * zm, qx = cx + (x1*crl - y1*srl)*fp, qy = cy + (x1*srl + y1*crl)*fp;
     sx[i] = qx; sy[i] = qy; sf[i] = fp;
     if (scanOn){
       const dd = qx - scanX, band = Math.exp(-(dd*dd)/(bandW*bandW)), rem = dd > 0 ? Math.exp(-dd/(aw*.35)) : 0;
@@ -1125,6 +1127,7 @@ function render(f){
         const nx = dx*sg*(1 - w) + vx[i]/sp2*w, ny = dy*sg*(1 - w) + vy[i]/sp2*w, nl = Math.sqrt(nx*nx + ny*ny) || 1;
         dx = nx/nl; dy = ny/nl;
       }
+      const ux = dx; dx = ux*crl - dy*srl; dy = ux*srl + dy*crl;             // strokes turn with the picture
       const len = len0 * sf[i] * (1 + Math.min(1.6, sp2/(300*sc)));
       const al = ca[i] * .9;
       pushLine(sx[i] - dx*len, sy[i] - dy*len, sx[i] + dx*len, sy[i] + dy*len, cr[i], cg[i], cb[i], al);
@@ -1303,35 +1306,75 @@ window.addEventListener('paste', e => {
   if (fs.length) addFiles(fs, false);
 });
 
-// Drag = rotate in 3D (with inertia), click without moving = burst, wheel = zoom, double-click = reset view
+// Drag = rotate in 3D (with inertia), click without moving = burst, wheel = zoom, double-click = reset view.
+// Two fingers: pinch = zoom, twist = roll. Lifting one of them goes on as a normal drag with the other.
+const fingers = new Map(), TWIST = .14;      // a pinch is never quite straight: the picture turns only after about 8 degrees
+let pinch = null;
+const zoomBy = k => { orb.zoom = Math.max(.4, Math.min(4, orb.zoom * k)); };
+const wrapPi = a => Math.atan2(Math.sin(a), Math.cos(a));
+function fingerPair(){
+  const [p, q] = fingers.values();
+  return { d: Math.max(20, Math.hypot(q.x - p.x, q.y - p.y)), a: Math.atan2(q.y - p.y, q.x - p.x) };
+}
 canvas.addEventListener('pointerdown', e => {
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  if (e.isPrimary) fingers.clear();          // first finger down: nothing older can still be on the screen
+  fingers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (fingers.size > 1){
+    pinch = { ...fingerPair(), turn: pinch ? pinch.turn : 0 };
+    Object.assign(orb, { dragging:true, moved:true, resetting:false, vyaw:0, vpitch:0 });
+    return;
+  }
+  pinch = null;
   Object.assign(orb, { dragging:true, moved:false, resetting:false, lastX:e.clientX, lastY:e.clientY, sx:e.clientX, sy:e.clientY, lastT:performance.now(), vyaw:0, vpitch:0 });
 });
 canvas.addEventListener('pointermove', e => {
+  const finger = fingers.get(e.pointerId);
+  if (finger){ finger.x = e.clientX; finger.y = e.clientY; }
+  if (pinch){
+    const now = fingerPair(), da = wrapPi(now.a - pinch.a);
+    zoomBy(now.d / pinch.d);
+    if (Math.abs(pinch.turn) > TWIST) orb.roll = wrapPi(orb.roll + da); else pinch.turn += da;
+    pinch.d = now.d; pinch.a = now.a;
+    return;
+  }
   ptr.x = e.clientX - layout.cx; ptr.y = e.clientY - layout.cy; ptr.active = true;
   if (!orb.dragging) return;
   if (!orb.moved && Math.hypot(e.clientX - orb.sx, e.clientY - orb.sy) > 5) orb.moved = true;
   if (!orb.moved) return;
   const now = performance.now(), dtm = Math.max(8, now - orb.lastT) / 1000;
-  const dyaw = (e.clientX - orb.lastX) * .008, dpitch = -(e.clientY - orb.lastY) * .008;
+  const mx = e.clientX - orb.lastX, my = e.clientY - orb.lastY, c = Math.cos(orb.roll), s = Math.sin(orb.roll);
+  const dyaw = (mx*c + my*s) * .008, dpitch = (mx*s - my*c) * .008;                          // in the frame of the rolled picture
   orb.yaw += dyaw; orb.pitch = Math.max(-1.45, Math.min(1.45, orb.pitch + dpitch));
   orb.vyaw += (dyaw/dtm - orb.vyaw) * .4; orb.vpitch += (dpitch/dtm - orb.vpitch) * .4;     // smoothed release speed
   orb.lastX = e.clientX; orb.lastY = e.clientY; orb.lastT = now;
 });
+// true when this finger belonged to a pinch: the others carry on, and the last one left becomes a drag
+function pinchLift(e){
+  fingers.delete(e.pointerId);
+  if (!pinch) return false;
+  if (fingers.size > 1) pinch = { ...fingerPair(), turn: pinch.turn };
+  else {
+    pinch = null;
+    const [f] = fingers.values(); Object.assign(orb, { lastX:f.x, lastY:f.y, lastT:performance.now() });
+  }
+  return true;
+}
 const endDrag = e => {
-  if (!orb.dragging) return;
+  if (pinchLift(e) || !orb.dragging) return;
   orb.dragging = false;
-  if (!orb.moved) addBurst((e.clientX - layout.cx) / orb.zoom, (e.clientY - layout.cy) / orb.zoom, S.effect === 'splash' ? 1 : .55);
-  else if (performance.now() - orb.lastT > 120) orb.vyaw = orb.vpitch = 0;                   // stopped before release: no fling
+  if (!orb.moved){                                                                           // under the finger, also when zoomed or rolled
+    const x = (e.clientX - layout.cx) / orb.zoom, y = (e.clientY - layout.cy) / orb.zoom, c = Math.cos(orb.roll), s = Math.sin(orb.roll);
+    addBurst(x*c + y*s, y*c - x*s, S.effect === 'splash' ? 1 : .55);
+  } else if (performance.now() - orb.lastT > 120) orb.vyaw = orb.vpitch = 0;                   // stopped before release: no fling
   const sp_ = Math.hypot(orb.vyaw, orb.vpitch); if (sp_ > 6){ orb.vyaw *= 6/sp_; orb.vpitch *= 6/sp_; }
 };
 canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', () => { orb.dragging = false; });
+canvas.addEventListener('pointercancel', e => { if (!pinchLift(e)) orb.dragging = false; });
 canvas.addEventListener('pointerleave', () => { ptr.active = false; });
 canvas.addEventListener('wheel', e => {
   e.preventDefault(); orb.resetting = false;
-  orb.zoom = Math.max(.4, Math.min(4, orb.zoom * Math.exp(-e.deltaY * .0013)));
+  zoomBy(Math.exp(-e.deltaY * .0013));
 }, { passive:false });
 canvas.addEventListener('dblclick', orbReset);
 

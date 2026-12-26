@@ -17,7 +17,7 @@ Everything runs in your browser. There is no server, no account and no upload.
 
 - **Images, text or webcam as the source.** Drag up to four images onto the page (or paste them). Type a word to turn text into particles. Or press `C` for a live webcam swarm whose particles flock to edges and moving parts.
 - **Four effects.** *Gather* (the picture dissolves and re-assembles), *Drift* (it flows but stays readable), *Splash* (it bursts and returns), *Depth* (it sways gently in 3D).
-- **Real 3D.** Drag to rotate with inertia, mouse wheel to zoom, double-click to reset, *Spin* for a turntable. Brightness acts as relief, or switch *Depth from → AI model* for proper depth.
+- **Real 3D.** Drag to rotate with inertia, mouse wheel or pinch to zoom, twist two fingers to turn the picture, double-click to reset, *Spin* for a turntable. Brightness acts as relief, or switch *Depth from → AI model* for proper depth.
 - **Five ways to draw.** Dots, trails, marks (strokes that follow the edges of the picture), a mesh that connects neighbours, and a scanning light.
 - **Black or white.** The same picture as light dots on black, or as dark dots on white. Grayscale by default, original colors optional.
 - **Tone controls.** Contrast, brightness, levels (posterize), invert, and *Stipple*, which turns tone into dot density.
@@ -32,9 +32,10 @@ Everything runs in your browser. There is no server, no account and no upload.
 | Input | Action |
 |---|---|
 | Drag | Rotate in 3D |
-| Mouse wheel | Zoom |
-| Click | Burst |
-| Double-click | Reset the view |
+| Mouse wheel, or pinch with two fingers | Zoom |
+| Twist two fingers | Turn the picture (starts after about 8 degrees, so a pinch stays straight) |
+| Click or tap | Burst |
+| Double-click or double tap | Reset the view |
 | `1` `2` `3` `4` | Gather, Drift, Splash, Depth |
 | `C` | Webcam on/off |
 | `A` | Auto director |
@@ -80,7 +81,7 @@ Any current Chrome, Edge, Firefox or Safari with WebGL. The webcam needs `getUse
 ## Limits
 
 - **No automated tests.** It is one static page; it was checked by hand in desktop Chromium. [`check.html`](check.html) diagnoses a slow browser, it does not test the app.
-- **Touch is basic.** One-finger drag rotates and a tap bursts, but there is no pinch zoom, and the keyboard shortcuts need a keyboard.
+- **Touch was checked with emulated touch only.** Pinch, twist and tap were tried in Chromium at phone size, not on real phones and not in Safari. Zoom and turning always use the middle of the picture, not the point between the fingers. Turning needs two fingers, there is no mouse gesture for it. The keyboard shortcuts need a keyboard.
 - **Size caps.** At most four images and 20,000 particles; the webcam is analysed at 192 px width, so fine detail is lost.
 - **AI depth needs the network once.** The model (about 27 MB) and its runtime come from Hugging Face and jsDelivr; offline, only the brightness depth works.
 - **Scene files hold the look, not the exact dots.** Images are stored at up to 1024 px, and the particles are drawn anew each time. The webcam picture, the sound source and the auto director are not saved. A scene that uses the AI depth loads the model when you open it. A scene file contains your images, so share it only if you would share them.
