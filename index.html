@@ -1195,7 +1195,7 @@ function frame(now){
     if (fpsOn && now - fpsAt > 500){ fpsAt = now; $('#fps').textContent = Math.round(1000 / perfEma) + ' fps · ' + S.count + ' dots · ' + dpr + '× · ' + (cam.on ? 'cam' : 'no cam'); }
   }
   if (S.auto && now > autoAt){ if (autoAt) surprise(); autoAt = now + 12000; }
-  let dt = Math.min(.05, raw/1000 || .016); last = now;
+  let dt = Math.min(.05, Math.max(0, raw/1000) || .016); last = now;   // the first frame can carry a timestamp from before "last"
   audioTick(now);
   if (cam.on) camTick(false);
   dt *= S.speed; t += dt;
