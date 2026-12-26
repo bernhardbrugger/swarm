@@ -1322,7 +1322,7 @@ canvas.addEventListener('pointermove', e => {
 const endDrag = e => {
   if (!orb.dragging) return;
   orb.dragging = false;
-  if (!orb.moved) addBurst(e.clientX - layout.cx, e.clientY - layout.cy, S.effect === 'splash' ? 1 : .55);
+  if (!orb.moved) addBurst((e.clientX - layout.cx) / orb.zoom, (e.clientY - layout.cy) / orb.zoom, S.effect === 'splash' ? 1 : .55);
   else if (performance.now() - orb.lastT > 120) orb.vyaw = orb.vpitch = 0;                   // stopped before release: no fling
   const sp_ = Math.hypot(orb.vyaw, orb.vpitch); if (sp_ > 6){ orb.vyaw *= 6/sp_; orb.vpitch *= 6/sp_; }
 };
